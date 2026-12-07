@@ -20,7 +20,8 @@
 ;; name; without it the table goes to standard output.  For speed,
 ;; compile first with csc grid-interp.scm and run ./grid-interp.
 ;;
-;; Plotting with pandas and matplotlib:
+;; plot-grid-interp.py in this directory plots one or more of these
+;; files.  The core of it, with pandas and matplotlib:
 ;;
 ;;   import pandas as pd, matplotlib.pyplot as plt
 ;;   df = pd.read_csv("grid-ga.csv")

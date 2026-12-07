@@ -13,3 +13,6 @@
 *.build.sh
 *.install.sh
 *.import.scm
+
+examples/grid-*.csv
+examples/grid-*.png
