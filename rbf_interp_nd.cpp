@@ -1673,7 +1673,7 @@ void phi4 ( int n, double r[], double r0, double v[] )
 }
 //****************************************************************************80
 
-double *r8mat_solve_svd ( int m, int n, double a[], double b[] )
+double *r8mat_solve_svd ( int m, int n, double a[], double b[], int *info )
 
 //****************************************************************************80
 //
@@ -1713,13 +1713,16 @@ double *r8mat_solve_svd ( int m, int n, double a[], double b[] )
 //
 //    Input, double B[M], the right hand side.
 //
-//    Output, double R8MAT_SOLVE_SVD[N], the solution.
+//    Output, int *INFO, the error flag of the LINPACK routine DSVDC:
+//    zero when the SVD was computed, nonzero when it did not converge.
+//
+//    Output, double R8MAT_SOLVE_SVD[N], the solution, or NULL when
+//    *INFO is nonzero.
 //
 {
   double *a_copy;
   double *e;
   int i;
-  int info;
   int j;
   int k;
   int lda;
@@ -1747,16 +1750,17 @@ double *r8mat_solve_svd ( int m, int n, double a[], double b[] )
   work = new double[ m ];
   job = 11;
 
-  info = dsvdc ( a_copy, lda, m, n, sdiag, e, u, ldu, v, ldv, work, job );
+  *info = dsvdc ( a_copy, lda, m, n, sdiag, e, u, ldu, v, ldv, work, job );
 
-  if ( info != 0 )
+  if ( *info != 0 )
   {
-    cerr << "\n";
-    cerr << "R8MAT_SOLVE_SVD - Fatal error!\n";
-    cerr << "  The SVD could not be calculated.\n";
-    cerr << "  LINPACK routine DSVDC returned a nonzero\n";
-    cerr << "  value of the error flag, INFO = " << info << "\n";
-    exit ( 1 );
+    delete [] a_copy;
+    delete [] e;
+    delete [] sdiag;
+    delete [] u;
+    delete [] v;
+    delete [] work;
+    return NULL;
   }
 //
 //  Compute x = A_pseudo * b = V * S_pseudo * U' * b, applying the
@@ -1894,9 +1898,9 @@ void rbf_interp_nd ( int m, int nd, double xd[], double r0,
 }
 //****************************************************************************80
 
-void rbf_weight ( int m, int nd, double xd[], double r0, 
-                  rbf_basis_fn *phi, 
-                  double fd[], double w[] )
+int rbf_weight ( int m, int nd, double xd[], double r0, 
+                 rbf_basis_fn *phi, 
+                 double fd[], double w[] )
 
 //****************************************************************************80
 //
@@ -1953,7 +1957,11 @@ void rbf_weight ( int m, int nd, double xd[], double r0,
 //
 //    Input, double FD[ND], the function values at the data points.
 //
-//    Output, double RBF_WEIGHT[ND], the weights.
+//    Output, double W[ND], the weights.
+//
+//    Output, int RBF_WEIGHT, zero on success.  A nonzero value is the
+//    error flag of the LINPACK routine DSVDC, which means the SVD of
+//    the interpolation matrix did not converge; W is then unchanged.
 //
 {
   double *a;
@@ -1990,11 +1998,17 @@ void rbf_weight ( int m, int nd, double xd[], double r0,
 //
 //  Solve for the weights.
 //
-  double *ww = r8mat_solve_svd ( nd, nd, a, fd );
+  int info;
+  double *ww = r8mat_solve_svd ( nd, nd, a, fd, &info );
 
   delete [] a;
   delete [] r;
   delete [] v;
+
+  if ( ww == NULL )
+  {
+    return info;
+  }
 
   for (i = 0; i < nd; i++)
     {
@@ -2003,5 +2017,5 @@ void rbf_weight ( int m, int nd, double xd[], double r0,
 
   delete [] ww;
   
-  return;
+  return 0;
 }

@@ -1,7 +1,7 @@
 ;; Tests for the rbf egg.  Run with chicken-install -test, or with
 ;; csi -s run.scm from this directory once the egg is installed.
 
-(import scheme (chicken base) (chicken format) srfi-1 srfi-4 test rbf)
+(import scheme (chicken base) (chicken condition) (chicken format) srfi-1 srfi-4 test rbf)
 
 ;; Checks that ACTUAL is within the absolute tolerance TOL of EXPECTED.
 ;; The test name records both values, so a failure shows the residual.
@@ -83,6 +83,18 @@
   (test-error "make-interpolant signals an error"
               (make-interpolant 'no-such-basis 1 1.
                                 (f64vector 0. 1.) (f64vector 0. 1.))))
+
+;; A Gaussian basis whose scale is large compared with the point
+;; spacing gives a nearly singular matrix whose SVD does not converge.
+;; make-interpolant must signal an (exn rbf) condition carrying the
+;; DSVDC error flag, and the process must keep running.
+(test-group "SVD failure"
+  (let ((xd (list->f64vector (list-tabulate 60 exact->inexact)))
+        (fd (list->f64vector (list-tabulate 60 (lambda (j) (sin (/ j 3.)))))))
+    (test "signals (exn rbf) with a positive DSVDC error flag"
+          #t
+          (condition-case (begin (make-interpolant 'ga 1 4. xd fd) #f)
+            (e (exn rbf) (positive? (get-condition-property e 'rbf 'info)))))))
 
 (load "gagrid.scm")
 

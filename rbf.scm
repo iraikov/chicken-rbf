@@ -25,7 +25,7 @@
   eval-interpolant
   )
 
-  (import scheme (chicken base) (chicken foreign) srfi-4)
+  (import scheme (chicken base) (chicken condition) (chicken foreign) srfi-4)
 
   
   (define-record-type <RBFInterpolant>
@@ -115,12 +115,14 @@
 ;;  
 ;;      Input, double FD[ND], the function values at the data points.
 ;;  
-;;      Output, double RBF_WEIGHT[ND], the weights.
-;;  void rbf_weight ( int m, int nd, double xd[], double r0, 
-;;                    void phi ( int n, double r[], double r0, double v[] ), 
-;;                    double fd[], double fi[] );
+;;      Output, double W[ND], the weights.
+;;  
+;;      Output, int RBF_WEIGHT, zero on success, or the nonzero error flag
+;;      of the LINPACK routine DSVDC when the SVD did not converge.
+;;  int rbf_weight ( int m, int nd, double xd[], double r0, 
+;;                   rbf_basis_fn *phi, double fd[], double w[] );
 
-  (define crbf_weight (foreign-lambda void "rbf_weight"
+  (define crbf_weight (foreign-lambda int "rbf_weight"
                                       int int f64vector double
                                       rbf-basis
                                       f64vector f64vector))
@@ -130,9 +132,27 @@
       (assert (= npoints (f64vector-length ypoints)))
       (let ((weights (make-f64vector npoints))
             (basis-ptr (basis-pointer 'make-interpolant basis)))
-        (crbf_weight m npoints xpoints scale basis-ptr ypoints weights)
+        (let ((info (crbf_weight m npoints xpoints scale basis-ptr ypoints weights)))
+          (if (not (zero? info))
+              (svd-error 'make-interpolant info basis scale)))
         (make-RBFInterpolant m basis scale npoints xpoints weights))
       ))
+
+;; Signals that the SVD of the interpolation matrix did not converge.
+;; The condition has kinds exn and rbf, so callers can catch it with
+;; (condition-case ... ((exn rbf) ...)).  The rbf part carries the
+;; DSVDC error flag as property info.  The usual cause is a nearly
+;; singular matrix, for example a Gaussian basis whose scale is large
+;; compared with the point spacing.
+  (define (svd-error loc info basis scale)
+    (abort
+     (make-composite-condition
+      (make-property-condition
+       'exn
+       'location loc
+       'message "SVD of the interpolation matrix did not converge (DSVDC error flag, basis, scale)"
+       'arguments (list info basis scale))
+      (make-property-condition 'rbf 'info info))))
 
   
   (define (eval-interpolant interpolant ipoints)
