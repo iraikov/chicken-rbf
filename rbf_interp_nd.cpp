@@ -1717,27 +1717,24 @@ double *r8mat_solve_svd ( int m, int n, double a[], double b[] )
 //
 {
   double *a_copy;
-  double *a_pseudo;
   double *e;
   int i;
   int info;
   int j;
   int k;
-  int l;
   int lda;
   int ldu;
   int ldv;
   int job;
-  int lwork;
-  double *s;
-  double *sp;
+  int nsv;
   double *sdiag;
+  double *t;
   double *u;
   double *v;
   double *work;
   double *x;
 //
-//  Compute the SVD decomposition.
+//  Compute the SVD decomposition A = U * S * V'.
 //
   a_copy = r8mat_copy_new ( m, n, a );
   lda = m;
@@ -1761,67 +1758,47 @@ double *r8mat_solve_svd ( int m, int n, double a[], double b[] )
     cerr << "  value of the error flag, INFO = " << info << "\n";
     exit ( 1 );
   }
-
-  s = new double [ m * n ];
-
-  for ( j = 0; j < n; j++ )
-  {
-    for ( i = 0; i < m; i++ )
-    {
-      s[i+j*m] = 0.0;
-    }
-  }
-  for ( i = 0; i < i4_min ( m, n ); i++ )
-  {
-    s[i+i*m] = sdiag[i];
-  }
 //
-//  Compute the pseudo inverse.
+//  Compute x = A_pseudo * b = V * S_pseudo * U' * b, applying the
+//  factors to b one at a time.  S_pseudo inverts the nonzero singular
+//  values and keeps the zero ones at zero.  This takes O(M*N) work
+//  after the SVD, where forming A_pseudo explicitly takes O(M^2*N^2).
 //
-  sp = new double [ n * m ];
+//  T = S_pseudo * U' * b, for the first min(M,N) singular values.
+//
+  nsv = i4_min ( m, n );
+  t = new double[ nsv ];
 
-  for ( j = 0; j < m; j++ )
+  for ( k = 0; k < nsv; k++ )
   {
-    for ( i = 0; i < n; i++ )
+    t[k] = 0.0;
+    if ( sdiag[k] != 0.0 )
     {
-      sp[i+j*m] = 0.0;
-    }
-  }
-  for ( i = 0; i < i4_min ( m, n ); i++ )
-  {
-    if ( s[i+i*m] != 0.0 )
-    {
-      sp[i+i*n] = 1.0 / s[i+i*m];
-    }
-  }
-
-  a_pseudo = new double[ n * m ];
-
-  for ( j = 0; j < m; j++ )
-  {
-    for ( i = 0; i < n; i++ )
-    {
-      a_pseudo[i+j*n] = 0.0;
-      for ( k = 0; k < n; k++ )
+      for ( j = 0; j < m; j++ )
       {
-        for ( l = 0; l < m; l++ )
-        {
-          a_pseudo[i+j*n] = a_pseudo[i+j*n] + v[i+k*n] * sp[k+l*n] * u[j+l*m];
-        }
+        t[k] = t[k] + u[j+k*m] * b[j];
       }
+      t[k] = t[k] / sdiag[k];
     }
   }
 //
-//  Compute x = A_pseudo * b.
+//  X = V * T.
 //
-  x = r8mat_mv_new ( n, m, a_pseudo, b );
+  x = new double[ n ];
+
+  for ( i = 0; i < n; i++ )
+  {
+    x[i] = 0.0;
+    for ( k = 0; k < nsv; k++ )
+    {
+      x[i] = x[i] + v[i+k*n] * t[k];
+    }
+  }
 
   delete [] a_copy;
-  delete [] a_pseudo;
   delete [] e;
-  delete [] s;
   delete [] sdiag;
-  delete [] sp;
+  delete [] t;
   delete [] u;
   delete [] v;
   delete [] work;
