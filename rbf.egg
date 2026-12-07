@@ -7,8 +7,12 @@
  (author "Ivan Raikov")
  (component-options (csc-options "-c++"))
  (components (c-object r8lib
-                       (source "r8lib.cpp"))
+                       (source "r8lib.cpp")
+                       (source-dependencies "r8lib.hpp"))
              (c-object rbf_interp_nd
-                       (source "rbf_interp_nd.cpp"))
-             (extension rbf (objects r8lib rbf_interp_nd)))
+                       (source "rbf_interp_nd.cpp")
+                       (source-dependencies "rbf_interp_nd.hpp" "r8lib.hpp"))
+             (extension rbf
+                        (source-dependencies "rbf_interp_nd.hpp")
+                        (objects r8lib rbf_interp_nd)))
  )

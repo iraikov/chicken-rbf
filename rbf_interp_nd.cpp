@@ -1831,7 +1831,7 @@ double *r8mat_solve_svd ( int m, int n, double a[], double b[] )
 //****************************************************************************80
 
 void rbf_interp_nd ( int m, int nd, double xd[], double r0, 
-                     void phi ( int n, double r[], double r0, double v[] ), double w[], 
+                     rbf_basis_fn *phi, double w[], 
                      int ni, double xi[], double fi[] )
 
 //****************************************************************************80
@@ -1918,7 +1918,7 @@ void rbf_interp_nd ( int m, int nd, double xd[], double r0,
 //****************************************************************************80
 
 void rbf_weight ( int m, int nd, double xd[], double r0, 
-                  void phi ( int n, double r[], double r0, double v[] ), 
+                  rbf_basis_fn *phi, 
                   double fd[], double w[] )
 
 //****************************************************************************80
@@ -2019,9 +2019,7 @@ void rbf_weight ( int m, int nd, double xd[], double r0,
   delete [] r;
   delete [] v;
 
-  int sz = m*nd;
-  //printf("sz = %d\n", sz);
-  for (i = 0; i < sz; i++)
+  for (i = 0; i < nd; i++)
     {
       w[i] = ww[i];
     }

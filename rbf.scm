@@ -25,7 +25,7 @@
   eval-interpolant
   )
 
-  (import scheme (chicken base) (chicken foreign) (chicken format) srfi-4)
+  (import scheme (chicken base) (chicken foreign) srfi-4)
 
   
   (define-record-type <RBFInterpolant>
@@ -45,10 +45,29 @@
   
   <#
 
-  (define cphi1 (foreign-value "phi1" (function void (int (c-pointer double) double (c-pointer double)))))
-  (define cphi2 (foreign-value "phi2" (function void (int (c-pointer double) double (c-pointer double)))))
-  (define cphi3 (foreign-value "phi3" (function void (int (c-pointer double) double (c-pointer double)))))
-  (define cphi4 (foreign-value "phi4" (function void (int (c-pointer double) double (c-pointer double)))))
+;; The basis callback, as declared in rbf_interp_nd.hpp:
+;;
+;;   typedef void rbf_basis_fn ( int n, double r[], double r0, double v[] );
+;;
+;; R and V are scratch arrays allocated by the C++ code with new[],
+;; so the callback type uses (c-pointer double) and not f64vector.
+;; Both foreign lambdas below use this one type.
+
+  (define-foreign-type rbf-basis
+    (function void (int (c-pointer double) double (c-pointer double))))
+
+  (define cphi1 (foreign-value "phi1" rbf-basis))
+  (define cphi2 (foreign-value "phi2" rbf-basis))
+  (define cphi3 (foreign-value "phi3" rbf-basis))
+  (define cphi4 (foreign-value "phi4" rbf-basis))
+
+  (define (basis-pointer loc basis)
+    (case basis
+      ((mq multiquadratic) cphi1)
+      ((imq inverse-multiquadratic) cphi2)
+      ((tp thin-plate) cphi3)
+      ((ga gaussian) cphi4)
+      (else (error loc "unknown basis" basis))))
 
   
 ;;   Evaluates a radial basis function interpolant.
@@ -77,7 +96,7 @@
 ;;                       int ni, double xi[], double fi[] );
   (define crbf_interp_nd (foreign-lambda void "rbf_interp_nd"
                                          int int f64vector double
-                                         (function void (int (c-pointer double) double (c-pointer double)))
+                                         rbf-basis
                                          f64vector int f64vector f64vector))
 
 ;;   Computes weights for radial basis function interpolation. 
@@ -103,19 +122,14 @@
 
   (define crbf_weight (foreign-lambda void "rbf_weight"
                                       int int f64vector double
-                                      (function void (int f64vector double f64vector))
+                                      rbf-basis
                                       f64vector f64vector))
 
   (define (make-interpolant basis m scale xpoints ypoints)
     (let ((npoints (quotient (f64vector-length xpoints) m)))
       (assert (= npoints (f64vector-length ypoints)))
       (let ((weights (make-f64vector npoints))
-            (basis-ptr (case basis
-                         ((mq multiquadratic) cphi1)
-                         ((imq inverse-multiquadratic) cphi2)
-                         ((tp thin-plate) cphi3)
-                         ((ga gaussian) cphi4)
-                         (else (error 'make-interpolant "unknown basis" basis)))))
+            (basis-ptr (basis-pointer 'make-interpolant basis)))
         (crbf_weight m npoints xpoints scale basis-ptr ypoints weights)
         (make-RBFInterpolant m basis scale npoints xpoints weights))
       ))
@@ -131,12 +145,7 @@
            (weights (RBFInterpolant-weights interpolant))
            (ni (quotient (f64vector-length ipoints) m))
            (fpoints (make-f64vector ni))
-           (basis-ptr (case basis
-                        ((mq multiquadratic) cphi1)
-                        ((imq inverse-multiquadratic) cphi2)
-                        ((tp thin-plate) cphi3)
-                        ((ga gaussian) cphi4)
-                        (else (error 'make-interpolant "unknown basis" basis))))
+           (basis-ptr (basis-pointer 'eval-interpolant basis))
            )
       (crbf_interp_nd m nd xpoints scale basis-ptr weights ni ipoints fpoints)
       fpoints))

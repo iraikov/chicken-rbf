@@ -5,3 +5,11 @@
 *.scm~
 *.scm#*
 .#*.scm
+
+*.o
+*.so
+*.a
+*.link
+*.build.sh
+*.install.sh
+*.import.scm
