@@ -25,7 +25,7 @@
   eval-interpolant
   )
 
-  (import scheme (chicken base) (chicken foreign) (chicken format) srfi-4)
+  (import scheme (chicken base) (chicken condition) (chicken foreign) srfi-4)
 
   
   (define-record-type <RBFInterpolant>
@@ -45,10 +45,29 @@
   
   <#
 
-  (define cphi1 (foreign-value "phi1" (function void (int (c-pointer double) double (c-pointer double)))))
-  (define cphi2 (foreign-value "phi2" (function void (int (c-pointer double) double (c-pointer double)))))
-  (define cphi3 (foreign-value "phi3" (function void (int (c-pointer double) double (c-pointer double)))))
-  (define cphi4 (foreign-value "phi4" (function void (int (c-pointer double) double (c-pointer double)))))
+;; The basis callback, as declared in rbf_interp_nd.hpp:
+;;
+;;   typedef void rbf_basis_fn ( int n, double r[], double r0, double v[] );
+;;
+;; R and V are scratch arrays allocated by the C++ code with new[],
+;; so the callback type uses (c-pointer double) and not f64vector.
+;; Both foreign lambdas below use this one type.
+
+  (define-foreign-type rbf-basis
+    (function void (int (c-pointer double) double (c-pointer double))))
+
+  (define cphi1 (foreign-value "phi1" rbf-basis))
+  (define cphi2 (foreign-value "phi2" rbf-basis))
+  (define cphi3 (foreign-value "phi3" rbf-basis))
+  (define cphi4 (foreign-value "phi4" rbf-basis))
+
+  (define (basis-pointer loc basis)
+    (case basis
+      ((mq multiquadratic) cphi1)
+      ((imq inverse-multiquadratic) cphi2)
+      ((tp thin-plate) cphi3)
+      ((ga gaussian) cphi4)
+      (else (error loc "unknown basis" basis))))
 
   
 ;;   Evaluates a radial basis function interpolant.
@@ -77,7 +96,7 @@
 ;;                       int ni, double xi[], double fi[] );
   (define crbf_interp_nd (foreign-lambda void "rbf_interp_nd"
                                          int int f64vector double
-                                         (function void (int (c-pointer double) double (c-pointer double)))
+                                         rbf-basis
                                          f64vector int f64vector f64vector))
 
 ;;   Computes weights for radial basis function interpolation. 
@@ -96,29 +115,44 @@
 ;;  
 ;;      Input, double FD[ND], the function values at the data points.
 ;;  
-;;      Output, double RBF_WEIGHT[ND], the weights.
-;;  void rbf_weight ( int m, int nd, double xd[], double r0, 
-;;                    void phi ( int n, double r[], double r0, double v[] ), 
-;;                    double fd[], double fi[] );
+;;      Output, double W[ND], the weights.
+;;  
+;;      Output, int RBF_WEIGHT, zero on success, or the nonzero error flag
+;;      of the LINPACK routine DSVDC when the SVD did not converge.
+;;  int rbf_weight ( int m, int nd, double xd[], double r0, 
+;;                   rbf_basis_fn *phi, double fd[], double w[] );
 
-  (define crbf_weight (foreign-lambda void "rbf_weight"
+  (define crbf_weight (foreign-lambda int "rbf_weight"
                                       int int f64vector double
-                                      (function void (int f64vector double f64vector))
+                                      rbf-basis
                                       f64vector f64vector))
 
   (define (make-interpolant basis m scale xpoints ypoints)
     (let ((npoints (quotient (f64vector-length xpoints) m)))
       (assert (= npoints (f64vector-length ypoints)))
       (let ((weights (make-f64vector npoints))
-            (basis-ptr (case basis
-                         ((mq multiquadratic) cphi1)
-                         ((imq inverse-multiquadratic) cphi2)
-                         ((tp thin-plate) cphi3)
-                         ((ga gaussian) cphi4)
-                         (else (error 'make-interpolant "unknown basis" basis)))))
-        (crbf_weight m npoints xpoints scale basis-ptr ypoints weights)
+            (basis-ptr (basis-pointer 'make-interpolant basis)))
+        (let ((info (crbf_weight m npoints xpoints scale basis-ptr ypoints weights)))
+          (if (not (zero? info))
+              (svd-error 'make-interpolant info basis scale)))
         (make-RBFInterpolant m basis scale npoints xpoints weights))
       ))
+
+;; Signals that the SVD of the interpolation matrix did not converge.
+;; The condition has kinds exn and rbf, so callers can catch it with
+;; (condition-case ... ((exn rbf) ...)).  The rbf part carries the
+;; DSVDC error flag as property info.  The usual cause is a nearly
+;; singular matrix, for example a Gaussian basis whose scale is large
+;; compared with the point spacing.
+  (define (svd-error loc info basis scale)
+    (abort
+     (make-composite-condition
+      (make-property-condition
+       'exn
+       'location loc
+       'message "SVD of the interpolation matrix did not converge (DSVDC error flag, basis, scale)"
+       'arguments (list info basis scale))
+      (make-property-condition 'rbf 'info info))))
 
   
   (define (eval-interpolant interpolant ipoints)
@@ -131,12 +165,7 @@
            (weights (RBFInterpolant-weights interpolant))
            (ni (quotient (f64vector-length ipoints) m))
            (fpoints (make-f64vector ni))
-           (basis-ptr (case basis
-                        ((mq multiquadratic) cphi1)
-                        ((imq inverse-multiquadratic) cphi2)
-                        ((tp thin-plate) cphi3)
-                        ((ga gaussian) cphi4)
-                        (else (error 'make-interpolant "unknown basis" basis))))
+           (basis-ptr (basis-pointer 'eval-interpolant basis))
            )
       (crbf_interp_nd m nd xpoints scale basis-ptr weights ni ipoints fpoints)
       fpoints))
